@@ -1,0 +1,71 @@
+name: release-please
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Discover Terraform modules
+        id: discover
+        shell: bash
+        run: |
+          python <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
+          modules_dir = workspace / "modules"
+          packages = {}
+
+          if modules_dir.is_dir():
+            for module_dir in sorted(path for path in modules_dir.iterdir() if path.is_dir()):
+              packages[module_dir.relative_to(workspace).as_posix()] = {
+                "component": module_dir.name
+              }
+
+          config = {
+            "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+            "release-type": "terraform-module",
+            "separate-pull-requests": True,
+            "include-component-in-tag": True,
+            "include-v-in-tag": True,
+            "tag-separator": "@",
+            "packages": packages,
+          }
+
+          config_path = Path(os.environ["RUNNER_TEMP"]) / "release-please-config.json"
+          config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            print(f"config_file={config_path}", file=output)
+            print(f"has_modules={'true' if packages else 'false'}", file=output)
+          PY
+
+      - name: Run release-please
+        if: ${{ steps.discover.outputs.has_modules == 'true' }}
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: ${{ steps.discover.outputs.config_file }}
+          manifest-file: .release-please-manifest.json
+
+      - name: Skip when no modules exist
+        if: ${{ steps.discover.outputs.has_modules != 'true' }}
+        run: echo "No modules found under modules/. Skipping release-please."
