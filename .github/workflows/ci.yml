@@ -1,0 +1,66 @@
+name: Terraform Basic CI
+
+on:
+  push:
+    paths:
+      - 'modules/**'
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      dirs: ${{ steps.changed.outputs.dirs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect changed modules
+        id: changed
+        run: |
+          dirs=$(git diff --name-only HEAD^ HEAD \
+            | grep '^modules/' \
+            | cut -d'/' -f1-2 \
+            | sort -u \
+            | while read -r d; do [ -d "$d" ] && echo "$d"; done \
+            | jq -Rcn '[inputs]')
+          echo "dirs=$dirs" >> $GITHUB_OUTPUT
+          echo "Changed: $dirs"
+
+  validate:
+    needs: detect
+    if: needs.detect.outputs.dirs != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        module: ${{ fromJson(needs.detect.outputs.dirs) }}
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+
+      - name: Install terraform-docs
+        env:
+          TFDOCS_VERSION: v0.24.0
+        run: |
+          curl -sSLo terraform-docs.tar.gz \
+            "https://github.com/terraform-docs/terraform-docs/releases/download/${TFDOCS_VERSION}/terraform-docs-${TFDOCS_VERSION}-linux-amd64.tar.gz"
+          tar -xzf terraform-docs.tar.gz terraform-docs
+          sudo install -m755 terraform-docs /usr/local/bin/
+
+      - name: Init
+        run: terraform -chdir=${{ matrix.module }} init -backend=false -input=false
+
+      - name: Validate
+        run: terraform -chdir=${{ matrix.module }} validate
+
+      - name: Fmt
+        run: terraform fmt -check ${{ matrix.module }}
+
+      - name: Docs
+        run: terraform-docs markdown table --output-file README.md --check ${{ matrix.module }}
