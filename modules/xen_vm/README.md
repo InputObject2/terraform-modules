@@ -1,0 +1,2 @@
+# Xen Virtual Machine
+This module creates a virtual machine and the accompanying resources (registration in DNS, Netbox reservation) and is focused on defining a cloud-init configuration for the virtual machine to be ready for use as soon as the terraform is finished.

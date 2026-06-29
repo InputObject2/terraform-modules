@@ -1,0 +1,10 @@
+terraform {
+  required_providers {
+    dns = {
+      source  = "hashicorp/dns"
+      version = ">=3.4.3"
+    }
+  }
+
+  required_version = ">= 1.0"
+}
